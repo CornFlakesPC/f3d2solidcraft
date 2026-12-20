@@ -120,7 +120,7 @@ class Engine:
         self.close()
 
     def start(self) -> None:
-        args = [str(self.cli), "mcp"]
+        args = [str(self.cli), "mcp", "--headless", "--structured"]
         for path in self.allow_paths:
             args += ["--allow-path", str(path)]
         self._proc = subprocess.Popen(
@@ -220,6 +220,11 @@ class Engine:
         text = "".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
         if result.get("isError"):
             raise CommandRefused(tool, _without_advice(text))
+
+        structured = result.get("structuredContent")
+        if isinstance(structured, dict) and "result" in structured:
+            return structured["result"]
+
         return _answer(text)
 
     def execute(self, command: str, params: dict | None = None) -> Any:

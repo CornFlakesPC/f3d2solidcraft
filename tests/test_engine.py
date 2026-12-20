@@ -119,3 +119,72 @@ def test_prose_that_merely_starts_like_json_is_not_truncated_to_a_number():
     """
     assert _answer("12 bodies removed") == "12 bodies removed"
     assert _answer("3") == 3
+
+
+def test_structured_mcp_answer_is_preferred_over_text(monkeypatch):
+    """SolidCraft 0.68.0 can return JSON and agent advice as separate text blocks."""
+    engine = Engine(Path("solidcraft-cli"))
+    design = {"name": "Untitled", "bodies": [], "undo": 0}
+
+    response = {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"name": "Untitled", "bodies": [], "undo": 0}',
+            },
+            {
+                "type": "text",
+                "text": (
+                    "The user cannot see this headless session in the app. "
+                    "No SolidCraft control channel was found."
+                ),
+            },
+        ],
+        "structuredContent": {"result": design},
+    }
+
+    monkeypatch.setattr(engine, "_rpc", lambda *args, **kwargs: response)
+
+    assert engine.call("inspect_design", {}) == design
+    assert engine.body_names() == []
+
+
+def test_mcp_answer_without_structured_content_uses_legacy_parser(monkeypatch):
+    engine = Engine(Path("solidcraft-cli"))
+
+    response = {
+        "content": [{"type": "text", "text": ADVISED}],
+    }
+
+    monkeypatch.setattr(engine, "_rpc", lambda *args, **kwargs: response)
+
+    assert engine.body_names() == []
+    assert engine.undo_depth() == 3
+
+
+def test_structured_mcp_answer_does_not_hide_command_errors(monkeypatch):
+    engine = Engine(Path("solidcraft-cli"))
+
+    response = {
+        "isError": True,
+        "content": [{"type": "text", "text": "Command failed"}],
+        "structuredContent": {"result": {"bodies": []}},
+    }
+
+    monkeypatch.setattr(engine, "_rpc", lambda *args, **kwargs: response)
+
+    with pytest.raises(CommandRefused, match="Command failed"):
+        engine.call("inspect_design", {})
+
+
+def test_structured_mcp_answer_preserves_null_result(monkeypatch):
+    engine = Engine(Path("solidcraft-cli"))
+
+    response = {
+        "content": [{"type": "text", "text": "null"}],
+        "structuredContent": {"result": None},
+    }
+
+    monkeypatch.setattr(engine, "_rpc", lambda *args, **kwargs: response)
+
+    assert engine.call("example", {}) is None
